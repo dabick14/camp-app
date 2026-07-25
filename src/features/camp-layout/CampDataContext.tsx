@@ -39,7 +39,10 @@ export function CampDataProvider({
   const [roomTypes, setRoomTypes] = useState<RoomType[]>([])
   const [rooms, setRooms] = useState<Room[]>([])
   const [participants, setParticipants] = useState<Participant[]>([])
-  const [participantsLoading, setParticipantsLoading] = useState(false)
+  // Starts true (not false) so consumers never see a one-frame gap between
+  // shellReady flipping and this effect's first setParticipantsLoading(true) —
+  // that gap would otherwise read as "not pending" against an empty array.
+  const [participantsLoading, setParticipantsLoading] = useState(true)
   const [participantsError, setParticipantsError] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
