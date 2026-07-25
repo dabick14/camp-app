@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Info, Plus, Search, SlidersHorizontal, Upload, X } from 'lucide-react'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { getAuth } from 'firebase/auth'
+import { toast } from 'sonner'
+import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Info, Plus, Search, SlidersHorizontal, Tag as TagIcon, Upload, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -18,9 +20,21 @@ import { buildSubGroupSections } from '@/features/camps/components/SubGroupSelec
 import type { SubGroup, SuperGroup } from '@/features/camps/types'
 import { useCampData } from '@/features/camp-layout/CampDataContext'
 import { type Participant, type PaymentState, derivePaymentState } from './types'
+import { markTagReturned, unmarkTagReturned } from './services/participantService'
 import { DetailDrawer } from './components/DetailDrawer'
 import { ImportCsvModal } from './components/ImportCsvModal'
 import { PageTitle } from '@/components/ui/page-title'
+
+function getUpdatedBy(): string {
+  const user = getAuth().currentUser
+  return user?.email ?? user?.uid ?? 'admin'
+}
+
+type TagStatusFilter = 'OUTSTANDING' | 'RETURNED'
+
+function isTagOutstanding(p: Participant): boolean {
+  return p.checkInState === 'ARRIVED' && !p.tagReturned
+}
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -315,6 +329,40 @@ function FeeStatusCell({ p, currency }: { p: Participant; currency: string }) {
   )
 }
 
+/**
+ * Fast checkout row action — mark/unmark tag returned without opening the
+ * drawer. Only meaningful once checked in (no tag issued before arrival).
+ */
+function TagReturnCell({
+  p,
+  busy,
+  onToggle,
+}: {
+  p: Participant
+  busy: boolean
+  onToggle: (p: Participant, next: boolean, e: React.MouseEvent) => void
+}) {
+  if (p.checkInState !== 'ARRIVED') {
+    return <span className="text-xs text-muted-foreground">—</span>
+  }
+  const returned = !!p.tagReturned
+  return (
+    <button
+      type="button"
+      onClick={(e) => !busy && onToggle(p, !returned, e)}
+      disabled={busy}
+      className={`inline-flex min-h-11 items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-8 ${
+        returned
+          ? 'bg-status-paid-bg text-status-paid hover:bg-status-paid-bg/70'
+          : 'bg-status-partial-bg text-status-partial hover:bg-status-partial-bg/70'
+      }`}
+    >
+      <TagIcon className="h-3.5 w-3.5 shrink-0" />
+      {returned ? 'Returned' : 'Outstanding'}
+    </button>
+  )
+}
+
 function TagsCell({ tags }: { tags: string[] }) {
   const visible = tags.slice(0, 2)
   const extra = tags.length - 2
@@ -341,11 +389,40 @@ function TagsCell({ tags }: { tags: string[] }) {
 // ─── page ─────────────────────────────────────────────────────────────────────
 
 export function ParticipantListPage() {
-  const { camp, participants, subGroups, roomTypes, loading, error, participantsLoading, participantsError, refresh } = useCampData()
+  const { camp, participants, subGroups, roomTypes, loading, error, participantsLoading, participantsError, refresh, patchParticipant } = useCampData()
   const superGroups: SuperGroup[] = camp?.superGroups ?? []
   const currency = camp?.currency ?? 'GHS'
   const location = useLocation()
   const navigate = useNavigate()
+  const { id: campId } = useParams<{ id: string }>()
+
+  // ─── fast tag-return toggle (list row — no drawer needed) ───────────────────
+  const [tagBusy, setTagBusy] = useState<Set<string>>(new Set())
+
+  async function handleToggleTag(p: Participant, next: boolean, e: React.MouseEvent) {
+    e.stopPropagation()
+    if (!campId) return
+    const prevReturned = p.tagReturned
+    const uid = getUpdatedBy()
+    patchParticipant(p.id, next
+      ? { tagReturned: true, tagReturnedBy: uid }
+      : { tagReturned: false, tagReturnedBy: undefined, tagReturnedAt: undefined },
+    )
+    setTagBusy((s) => new Set(s).add(p.id))
+    try {
+      if (next) await markTagReturned(campId, p.id, uid)
+      else await unmarkTagReturned(campId, p.id, uid)
+    } catch (err) {
+      patchParticipant(p.id, { tagReturned: prevReturned })
+      toast.error((err as Error)?.message ?? 'Failed to update tag status')
+    } finally {
+      setTagBusy((s) => {
+        const updated = new Set(s)
+        updated.delete(p.id)
+        return updated
+      })
+    }
+  }
 
   // ─── auto-open from navigation state (after admin add) ──────────────────────
   const [autoOpenId] = useState<string | null>(
@@ -369,6 +446,7 @@ export function ParticipantListPage() {
   const [filterSubGroups, setFilterSubGroups] = useState<string[]>([])
   const [filterPaymentStates, setFilterPaymentStates] = useState<PaymentState[]>([])
   const [filterCheckInStates, setFilterCheckInStates] = useState<string[]>([])
+  const [filterTagStatus, setFilterTagStatus] = useState<TagStatusFilter[]>([])
   const [filterRoomTypes, setFilterRoomTypes] = useState<string[]>([])
   const [filterTags, setFilterTags] = useState<string[]>([])
   const [hasRoom, setHasRoom] = useState<'all' | 'assigned' | 'unassigned'>('all')
@@ -411,6 +489,7 @@ export function ParticipantListPage() {
     setFilterSubGroups([])
     setFilterPaymentStates([])
     setFilterCheckInStates([])
+    setFilterTagStatus([])
     setFilterRoomTypes([])
     setFilterTags([])
     setHasRoom('all')
@@ -422,6 +501,7 @@ export function ParticipantListPage() {
     filterSubGroups.length > 0 ||
     filterPaymentStates.length > 0 ||
     filterCheckInStates.length > 0 ||
+    filterTagStatus.length > 0 ||
     filterRoomTypes.length > 0 ||
     filterTags.length > 0 ||
     hasRoom !== 'all' ||
@@ -432,6 +512,7 @@ export function ParticipantListPage() {
     (filterSubGroups.length > 0 ? 1 : 0) +
     (filterPaymentStates.length > 0 ? 1 : 0) +
     (filterCheckInStates.length > 0 ? 1 : 0) +
+    (filterTagStatus.length > 0 ? 1 : 0) +
     (filterRoomTypes.length > 0 ? 1 : 0) +
     (filterTags.length > 0 ? 1 : 0) +
     (hasRoom !== 'all' ? 1 : 0) +
@@ -460,6 +541,12 @@ export function ParticipantListPage() {
     }
     if (filterCheckInStates.length > 0) {
       list = list.filter((p) => filterCheckInStates.includes(p.checkInState))
+    }
+    if (filterTagStatus.length > 0) {
+      list = list.filter((p) =>
+        (filterTagStatus.includes('OUTSTANDING') && isTagOutstanding(p)) ||
+        (filterTagStatus.includes('RETURNED') && !!p.tagReturned),
+      )
     }
     if (filterRoomTypes.length > 0) {
       list = list.filter((p) => filterRoomTypes.includes(p.roomTypePreferenceId))
@@ -503,6 +590,7 @@ export function ParticipantListPage() {
     filterSubGroups,
     filterPaymentStates,
     filterCheckInStates,
+    filterTagStatus,
     filterRoomTypes,
     filterTags,
     hasRoom,
@@ -530,6 +618,10 @@ export function ParticipantListPage() {
   const ciOptions = [
     { value: 'NOT_ARRIVED', label: 'Not arrived' },
     { value: 'ARRIVED', label: 'Arrived' },
+  ]
+  const tsOptions: { value: string; label: string }[] = [
+    { value: 'OUTSTANDING', label: 'Outstanding' },
+    { value: 'RETURNED', label: 'Returned' },
   ]
   const tagOptions = useMemo(() => {
     const tagSet = new Set<string>()
@@ -640,6 +732,12 @@ export function ParticipantListPage() {
             options={ciOptions}
             selected={filterCheckInStates}
             onChange={(v) => { setFilterCheckInStates(v); setPage(1) }}
+          />
+          <FilterDropdown
+            label="Tag"
+            options={tsOptions}
+            selected={filterTagStatus}
+            onChange={(v) => { setFilterTagStatus(v as TagStatusFilter[]); setPage(1) }}
           />
           <FilterDropdown
             label="Room type"
@@ -856,6 +954,31 @@ export function ParticipantListPage() {
                 </div>
               </section>
 
+              {/* Tag return */}
+              <section>
+                <p className="mb-2 text-sm font-semibold">Tag return</p>
+                <div className="space-y-1">
+                  {tsOptions.map((opt) => (
+                    <label key={opt.value} className="flex cursor-pointer items-center gap-2.5 py-1 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={filterTagStatus.includes(opt.value as TagStatusFilter)}
+                        onChange={() => {
+                          setFilterTagStatus(
+                            filterTagStatus.includes(opt.value as TagStatusFilter)
+                              ? filterTagStatus.filter((v) => v !== opt.value)
+                              : [...filterTagStatus, opt.value as TagStatusFilter]
+                          )
+                          setPage(1)
+                        }}
+                        className="h-3.5 w-3.5"
+                      />
+                      {opt.label}
+                    </label>
+                  ))}
+                </div>
+              </section>
+
               {/* Room type */}
               {rtOptions.length > 0 && (
                 <section>
@@ -1031,6 +1154,7 @@ export function ParticipantListPage() {
                 </TableHead>
                 <TableHead className="w-28">Check-in</TableHead>
                 <TableHead className="w-28">Room</TableHead>
+                <TableHead className="w-28">Tag return</TableHead>
                 <TableHead>Tags</TableHead>
               </TableRow>
             </TableHeader>
@@ -1083,6 +1207,9 @@ export function ParticipantListPage() {
                         </span>
                       )}
                     </span>
+                  </TableCell>
+                  <TableCell>
+                    <TagReturnCell p={p} busy={tagBusy.has(p.id)} onToggle={handleToggleTag} />
                   </TableCell>
                   <TableCell>
                     <TagsCell tags={p.tags ?? []} />

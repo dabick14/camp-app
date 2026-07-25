@@ -85,7 +85,7 @@ export function DashboardPage() {
 
   // ─── top-level metrics (always needed — power the summary cards) ────────────
   const metrics = useMemo(() => {
-    let paid = 0, partial = 0, pending = 0, waived = 0, roomed = 0, overrides = 0, differentType = 0
+    let paid = 0, partial = 0, pending = 0, waived = 0, roomed = 0, overrides = 0, differentType = 0, tagsOutstanding = 0
     let totalMoneyPaid = 0, totalFeeOwed = 0
     for (const p of active) {
       const ps = derivePaymentState(p)
@@ -96,23 +96,27 @@ export function DashboardPage() {
       if (p.roomId) roomed++
       if (p.roomedWithoutFullPayment) overrides++
       if (p.roomedInDifferentType) differentType++
+      // Only checked-in participants ever had a tag issued — someone who
+      // never arrived was never given one, so never counts as outstanding.
+      if (p.checkInState === 'ARRIVED' && !p.tagReturned) tagsOutstanding++
       totalMoneyPaid += p.amountPaid
       totalFeeOwed += p.feeOwed
     }
     const totalMoneyOwed = Math.max(0, totalFeeOwed - totalMoneyPaid)
-    return { registered: active.length, paid, partial, pending, waived, roomed, overrides, differentType, totalMoneyPaid, totalMoneyOwed }
+    return { registered: active.length, paid, partial, pending, waived, roomed, overrides, differentType, tagsOutstanding, totalMoneyPaid, totalMoneyOwed }
   }, [active])
 
   // ─── By sub-group (default tab — computed immediately) ─────────────────────
   const bySubGroup = useMemo(() => {
     const map = new Map<string, {
       name: string; registered: number; paid: number; partial: number;
-      pending: number; waived: number; roomed: number; totalExpected: number; totalReceived: number
+      pending: number; waived: number; roomed: number; tagsOutstanding: number
+      totalExpected: number; totalReceived: number
     }>()
     for (const sg of subGroups) {
       map.set(sg.id, {
         name: sg.name, registered: 0, paid: 0, partial: 0,
-        pending: 0, waived: 0, roomed: 0, totalExpected: 0, totalReceived: 0,
+        pending: 0, waived: 0, roomed: 0, tagsOutstanding: 0, totalExpected: 0, totalReceived: 0,
       })
     }
     for (const p of active) {
@@ -125,6 +129,7 @@ export function DashboardPage() {
       else if (ps === 'PENDING') row.pending++
       else if (ps === 'WAIVED') row.waived++
       if (p.roomId) row.roomed++
+      if (p.checkInState === 'ARRIVED' && !p.tagReturned) row.tagsOutstanding++
       row.totalExpected += p.feeOwed
       row.totalReceived += p.amountPaid
     }
@@ -254,7 +259,7 @@ export function DashboardPage() {
       {loading || error ? null : <>
 
       {/* Summary cards — people counts */}
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-8">
         <BigMetric label="Registered" value={metrics.registered} accent skeleton={participantsPending} />
         <BigMetric label="Paid" value={metrics.paid} sub={`${metrics.waived} waived`} skeleton={participantsPending} />
         <BigMetric label="Partial" value={metrics.partial} skeleton={participantsPending} />
@@ -262,6 +267,7 @@ export function DashboardPage() {
         <BigMetric label="Roomed" value={metrics.roomed} skeleton={participantsPending} />
         <BigMetric label="Overrides" value={metrics.overrides} warn skeleton={participantsPending} />
         <BigMetric label="Roomed in different type" value={metrics.differentType} info skeleton={participantsPending} />
+        <BigMetric label="Tags outstanding" value={metrics.tagsOutstanding} info skeleton={participantsPending} />
       </div>
 
       {/* Money totals — visually distinct from people counts */}
@@ -296,6 +302,7 @@ export function DashboardPage() {
                   <TableHead className="text-right">Pending</TableHead>
                   <TableHead className="text-right">Waived</TableHead>
                   <TableHead className="text-right">Roomed</TableHead>
+                  <TableHead className="text-right">Tags outstanding</TableHead>
                   <TableHead className="text-right">Expected ({currency})</TableHead>
                   <TableHead className="text-right">Confirmed ({currency})</TableHead>
                 </TableRow>
@@ -303,7 +310,7 @@ export function DashboardPage() {
               <TableBody>
                 {bySubGroup.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={9} className="text-center text-muted-foreground">
+                    <TableCell colSpan={10} className="text-center text-muted-foreground">
                       No sub-groups
                     </TableCell>
                   </TableRow>
@@ -317,6 +324,9 @@ export function DashboardPage() {
                       <TableCell className="text-right text-status-pending">{participantsPending ? <Sk /> : row.pending}</TableCell>
                       <TableCell className="text-right text-muted-foreground">{participantsPending ? <Sk /> : row.waived}</TableCell>
                       <TableCell className="text-right">{participantsPending ? <Sk /> : row.roomed}</TableCell>
+                      <TableCell className={`text-right ${row.tagsOutstanding > 0 ? 'font-medium text-status-partial' : 'text-muted-foreground'}`}>
+                        {participantsPending ? <Sk /> : row.tagsOutstanding}
+                      </TableCell>
                       <TableCell className="text-right tabular-nums">
                         {participantsPending ? <SkWide /> : formatMoney(row.totalExpected, currency)}
                       </TableCell>

@@ -216,6 +216,13 @@ No mixed-gender flag. Couple rooms and 24 Houses-style rooms use `defaultCapacit
   checkedInBy?: string;
   checkedInAt?: Timestamp;
 
+  // Camp-exit tag return — mirrors the check-in audit pattern above exactly.
+  // No fine amounts/money here; fines for unreturned tags are handled
+  // off-system. Admin-only action (leaders never see this).
+  tagReturned?: boolean;       // default absent / false
+  tagReturnedAt?: Timestamp;
+  tagReturnedBy?: string;      // admin uid
+
   // Source: admin uid for admin-side add, leader uid for the leader-scoped
   // flow. 'self' is historical only — written by the now-removed public
   // self-select form; existing participants from before the leader-auth

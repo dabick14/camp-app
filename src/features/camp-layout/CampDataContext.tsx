@@ -23,6 +23,13 @@ export interface CampDataValue {
   loading: boolean
   error: string
   refresh: () => void
+  /**
+   * Patches one participant in local state only — no refetch. Used for fast,
+   * high-frequency row actions (e.g. checkout tag-return toggling) where
+   * calling refresh() would re-page through every participant on every tap.
+   * Callers are responsible for reverting on failure.
+   */
+  patchParticipant: (id: string, patch: Partial<Participant>) => void
 }
 
 const CampDataContext = createContext<CampDataValue | null>(null)
@@ -49,6 +56,10 @@ export function CampDataProvider({
   const [shellReady, setShellReady] = useState(false)
 
   const refresh = useCallback(() => setRefreshCount((c) => c + 1), [])
+
+  const patchParticipant = useCallback((id: string, patch: Partial<Participant>) => {
+    setParticipants((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)))
+  }, [])
 
   // Track when the last successful shell fetch completed (for focus-refresh staleness check).
   const lastFetchAt = useRef(0)
@@ -146,6 +157,7 @@ export function CampDataProvider({
         loading,
         error,
         refresh,
+        patchParticipant,
       }}
     >
       {children}

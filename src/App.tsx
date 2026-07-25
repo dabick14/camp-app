@@ -22,6 +22,7 @@ import { PaymentsPage } from '@/features/payments/PaymentsPage'
 import { BatchDetailPage } from '@/features/payments/BatchDetailPage'
 import { LeaderGuidePage } from '@/features/guide/LeaderGuidePage'
 import { TicketsPage } from '@/features/tickets/pages/TicketsPage'
+import { CheckoutPage } from '@/features/checkout/CheckoutPage'
 import { TicketDetailPage } from '@/features/tickets/pages/TicketDetailPage'
 
 function AdminRoute({ children }: { children: React.ReactNode }) {
@@ -83,6 +84,7 @@ export default function App() {
                 <Route path="rooms" element={<RoomsPage />} />
                 <Route path="tickets" element={<TicketsPage />} />
                 <Route path="tickets/:ticketId" element={<TicketDetailPage />} />
+                <Route path="checkout" element={<CheckoutPage />} />
                 <Route path="leaders" element={<LeadersPage />} />
                 <Route path="payments" element={<PaymentsPage />} />
                 <Route path="payments/:batchId" element={<BatchDetailPage />} />

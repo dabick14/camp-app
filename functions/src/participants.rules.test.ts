@@ -201,6 +201,64 @@ describe('participants rules — leader CAN update claim fields on their own sub
   })
 })
 
+// ── Tag return (camp-exit tracking) ────────────────────────────────────────────
+// Admin-only, mirrors the check-in audit pattern (checkedInBy/checkedInAt).
+// Leaders never get this — tagReturned isn't in their update whitelist above,
+// so it's rejected the same way amountPaid/roomId are.
+
+describe('participants rules — tag return (admin-only)', () => {
+  it('allows an admin to mark a tag returned with audit fields', async () => {
+    const ctx = testEnv.authenticatedContext(adminUid)
+    await assertSucceeds(
+      ctx.firestore().doc(`camps/${campId}/participants/${participantId}`).update({
+        tagReturned: true,
+        tagReturnedBy: adminUid,
+        tagReturnedAt: new Date(),
+        updatedAt: new Date(),
+        updatedBy: adminUid,
+      }),
+    )
+  })
+
+  it('allows an admin to unmark a returned tag', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().doc(`camps/${campId}/participants/${participantId}`).update({
+        tagReturned: true,
+        tagReturnedBy: adminUid,
+        tagReturnedAt: new Date(),
+      })
+    })
+    const ctx = testEnv.authenticatedContext(adminUid)
+    await assertSucceeds(
+      ctx.firestore().doc(`camps/${campId}/participants/${participantId}`).update({
+        tagReturned: false,
+        updatedAt: new Date(),
+        updatedBy: adminUid,
+      }),
+    )
+  })
+
+  it('denies a leader writing tagReturned directly', async () => {
+    const ctx = testEnv.authenticatedContext(leaderUid)
+    await assertFails(
+      ctx.firestore().doc(`camps/${campId}/participants/${participantId}`).update({
+        tagReturned: true,
+        tagReturnedBy: leaderUid,
+      }),
+    )
+  })
+
+  it('denies a leader piggybacking tagReturned onto an otherwise-allowed claim-field write', async () => {
+    const ctx = testEnv.authenticatedContext(leaderUid)
+    await assertFails(
+      ctx.firestore().doc(`camps/${campId}/participants/${participantId}`).update({
+        paymentClaimed: true,
+        tagReturned: true,
+      }),
+    )
+  })
+})
+
 // ── Unauthenticated access ────────────────────────────────────────────────────
 
 describe('participants rules — unauthenticated access denied', () => {
@@ -296,6 +354,21 @@ describe('participants rules — admin cannot change feeOwed/roomTypePreferenceI
       ctx.firestore().doc(`camps/${campId}/participants/${confirmedParticipantId}`).update({
         notes: 'Late arrival confirmed by coordinator',
         tags: ['Worker'],
+        updatedAt: new Date(),
+        updatedBy: adminUid,
+      }),
+    )
+  })
+
+  // Tag return is unrelated to fee/room-type — must stay writable on confirmed
+  // participants too, same as notes/tags above.
+  it('allows admin to mark tag returned on a confirmed participant', async () => {
+    const ctx = testEnv.authenticatedContext(adminUid)
+    await assertSucceeds(
+      ctx.firestore().doc(`camps/${campId}/participants/${confirmedParticipantId}`).update({
+        tagReturned: true,
+        tagReturnedBy: adminUid,
+        tagReturnedAt: new Date(),
         updatedAt: new Date(),
         updatedBy: adminUid,
       }),
