@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router-dom'
 import {
-  ChevronLeft, CreditCard, DoorOpen, LayoutGrid, MoreHorizontal,
+  ChevronLeft, CreditCard, DoorOpen, LayoutGrid, LogOut, MoreHorizontal,
   RefreshCw, Settings, TriangleAlert, Users, UserCog,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,7 @@ const NAV_ITEMS = (base: string) => [
 ]
 
 const MORE_ITEMS = (base: string) => [
+  { to: `${base}/checkout`, label: 'Checkout',     icon: LogOut   },
   { to: `${base}/tickets`,  label: 'Issues',       icon: TriangleAlert },
   { to: `${base}/leaders`,  label: 'Coordinators', icon: UserCog  },
   { to: `${base}/settings`, label: 'Settings',     icon: Settings },
@@ -160,6 +161,7 @@ function CampLayoutInner() {
           <nav className="flex w-full overflow-x-auto [&::-webkit-scrollbar]:hidden">
             {[
               ...NAV_ITEMS(base),
+              { to: `${base}/checkout`, end: false, label: 'Checkout',      icon: LogOut   },
               { to: `${base}/tickets`,  end: false, label: 'Issues',        icon: TriangleAlert },
               { to: `${base}/leaders`,  end: false, label: 'Coordinators', icon: UserCog  },
               { to: `${base}/settings`, end: false, label: 'Settings',      icon: Settings },

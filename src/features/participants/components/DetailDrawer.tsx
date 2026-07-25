@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useParams } from 'react-router-dom'
 import { getAuth } from 'firebase/auth'
-import { AlertTriangle, DoorOpen, Info, X, Plus } from 'lucide-react'
+import { AlertTriangle, DoorOpen, Info, Tag, X, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Timestamp } from 'firebase/firestore'
 import { Badge } from '@/components/ui/badge'
@@ -37,6 +37,8 @@ import {
   removeTag,
   unassignRoom,
   clearRoomedWithoutFullPaymentFlag,
+  markTagReturned,
+  unmarkTagReturned,
 } from '../services/participantService'
 import { type Participant, type PaymentState, derivePaymentState } from '../types'
 import { OverridePaymentModal } from './OverridePaymentModal'
@@ -245,6 +247,22 @@ export function DetailDrawer({
     if (ok) toast.success('Check-in undone')
   }
 
+  async function handleMarkTagReturned() {
+    const ok = await run(
+      () => markTagReturned(campId!, p!.id, getUpdatedBy()),
+      (prev) => ({ ...prev, tagReturned: true, tagReturnedBy: getUpdatedBy() }),
+    )
+    if (ok) toast.success('Tag marked returned')
+  }
+
+  async function handleUnmarkTagReturned() {
+    const ok = await run(
+      () => unmarkTagReturned(campId!, p!.id, getUpdatedBy()),
+      (prev) => ({ ...prev, tagReturned: false, tagReturnedBy: undefined, tagReturnedAt: undefined }),
+    )
+    if (ok) toast.success('Tag return undone')
+  }
+
   async function handleChangeRoomType() {
     const rt = roomTypes.find((r) => r.id === selectedRTId)
     if (!rt || !p) return
@@ -397,6 +415,11 @@ export function DetailDrawer({
                 {p.checkInState === 'ARRIVED' ? 'Checked in' : 'Not arrived'}
               </Badge>
               {p.roomNumber && <Badge variant="outline">Room {p.roomNumber}</Badge>}
+              {p.checkInState === 'ARRIVED' && (
+                <Badge variant={p.tagReturned ? 'paid' : 'partial'}>
+                  {p.tagReturned ? 'Tag returned' : 'Tag outstanding'}
+                </Badge>
+              )}
             </div>
 
             {/* Scrollable content */}
@@ -816,6 +839,47 @@ export function DetailDrawer({
                     </>
                   )}
                 </section>
+              )}
+
+              {/* Tag return — camp-exit tracking, only relevant once checked in */}
+              {p.registrationState === 'REGISTERED' && p.checkInState === 'ARRIVED' && (
+                <>
+                  <Separator />
+                  <section className="space-y-2.5">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Tag return
+                    </p>
+                    {p.tagReturned ? (
+                      <>
+                        {p.tagReturnedAt && <Row label="Returned at" value={fmtTs(p.tagReturnedAt)} />}
+                        {p.tagReturnedBy && <Row label="Returned by" value={p.tagReturnedBy} />}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={handleUnmarkTagReturned}
+                          disabled={busy}
+                          className="min-h-11 gap-1.5 sm:min-h-8"
+                        >
+                          <Tag className="h-3.5 w-3.5" />
+                          Undo — mark not returned
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleMarkTagReturned}
+                        disabled={busy}
+                        className="min-h-11 gap-1.5 border-status-partial/40 bg-status-partial-bg text-status-partial hover:bg-status-partial-bg/80 sm:min-h-8"
+                        variant="outline"
+                      >
+                        <Tag className="h-3.5 w-3.5" />
+                        Mark tag returned
+                      </Button>
+                    )}
+                  </section>
+                </>
               )}
 
               {/* Notes */}

@@ -63,6 +63,24 @@ export async function undoCheckIn(campId: string, participantId: string, updated
   })
 }
 
+export async function markTagReturned(campId: string, participantId: string, uid: string) {
+  await updateDoc(pRef(campId, participantId), {
+    tagReturned: true,
+    tagReturnedBy: uid,
+    tagReturnedAt: serverTimestamp(),
+    ...audit(uid),
+  })
+}
+
+export async function unmarkTagReturned(campId: string, participantId: string, uid: string) {
+  await updateDoc(pRef(campId, participantId), {
+    tagReturned: false,
+    tagReturnedBy: deleteField(),
+    tagReturnedAt: deleteField(),
+    ...audit(uid),
+  })
+}
+
 export async function changeRoomType(
   campId: string,
   participantId: string,

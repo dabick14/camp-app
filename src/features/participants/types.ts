@@ -44,6 +44,11 @@ export interface Participant {
   roomedInDifferentTypeFrom?: string
   checkedInBy?: string
   checkedInAt?: Timestamp
+  // Camp-exit tag return — mirrors the check-in audit pattern above. No fine
+  // amounts here; fines for unreturned tags are handled off-system.
+  tagReturned?: boolean
+  tagReturnedAt?: Timestamp
+  tagReturnedBy?: string
   source?: 'self' | string
   tags: string[]
   feeWaiverNote?: string
