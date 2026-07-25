@@ -67,9 +67,12 @@ function SkWide() {
 }
 
 export function DashboardPage() {
-  const { camp, participants, subGroups, roomTypes, rooms, loading, error, participantsLoading, refresh } = useCampData()
-  // True only during the gap before the first participant page arrives.
-  const participantsPending = participantsLoading && participants.length === 0
+  const { camp, participants, subGroups, roomTypes, rooms, loading, error, participantsLoading, participantsError, refresh } = useCampData()
+  // True for the entire span participant pages are still streaming in — not just
+  // until the first page arrives. Money/paid figures live on participant docs
+  // (amountPaid, feeOwed), so an early page is an incomplete total, not a real one.
+  const participantsPending = participantsLoading
+  const dataError = error || participantsError
   const currency = camp?.currency ?? 'GHS'
 
   // Track which tabs have been opened so we can lazily compute their breakdowns.
@@ -247,16 +250,16 @@ export function DashboardPage() {
         <PageTitle>Dashboard</PageTitle>
         <div className="flex flex-wrap items-center gap-2">
           <ReportButton label="Registration report" reportText={registrationReportText} />
-          <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
-            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <Button variant="outline" size="sm" onClick={refresh} disabled={loading || participantsPending}>
+            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading || participantsPending ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
         </div>
       </div>
 
       {loading && <PageLoading />}
-      {!loading && error && <PageError message={error} onRetry={refresh} />}
-      {loading || error ? null : <>
+      {!loading && dataError && <PageError message={dataError} onRetry={refresh} />}
+      {loading || dataError ? null : <>
 
       {/* Summary cards — people counts */}
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-8">
@@ -421,13 +424,13 @@ export function DashboardPage() {
                         <TableCell className="text-right tabular-nums">
                           {formatMoney(row.price, currency)}
                         </TableCell>
-                        <TableCell className="text-right">{row.preferredBy}</TableCell>
-                        <TableCell className="text-right text-status-paid">{row.paid}</TableCell>
-                        <TableCell className="text-right text-status-partial">{row.partial}</TableCell>
-                        <TableCell className="text-right text-status-pending">{row.pending}</TableCell>
-                        <TableCell className="text-right text-muted-foreground">{row.waived}</TableCell>
+                        <TableCell className="text-right">{participantsPending ? <Sk /> : row.preferredBy}</TableCell>
+                        <TableCell className="text-right text-status-paid">{participantsPending ? <Sk /> : row.paid}</TableCell>
+                        <TableCell className="text-right text-status-partial">{participantsPending ? <Sk /> : row.partial}</TableCell>
+                        <TableCell className="text-right text-status-pending">{participantsPending ? <Sk /> : row.pending}</TableCell>
+                        <TableCell className="text-right text-muted-foreground">{participantsPending ? <Sk /> : row.waived}</TableCell>
                         <TableCell className="text-right tabular-nums">
-                          {formatMoney(row.totalReceived, currency)}
+                          {participantsPending ? <SkWide /> : formatMoney(row.totalReceived, currency)}
                         </TableCell>
                         <TableCell className="text-right">{row.capacityTotal}</TableCell>
                         <TableCell className="text-right">{row.occupied}</TableCell>
@@ -463,8 +466,8 @@ export function DashboardPage() {
                   {byGender.map((row) => (
                     <TableRow key={row.label}>
                       <TableCell className="font-medium">{row.label}</TableCell>
-                      <TableCell className="text-right">{row.registered}</TableCell>
-                      <TableCell className="text-right">{row.roomed}</TableCell>
+                      <TableCell className="text-right">{participantsPending ? <Sk /> : row.registered}</TableCell>
+                      <TableCell className="text-right">{participantsPending ? <Sk /> : row.roomed}</TableCell>
                       <TableCell className="text-right">{row.capacity}</TableCell>
                       <TableCell
                         className={`text-right ${row.available <= 0 ? 'font-medium text-destructive' : ''}`}
